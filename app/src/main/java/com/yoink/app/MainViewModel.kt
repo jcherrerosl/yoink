@@ -63,6 +63,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Engine.downloadUrl(getApplication(), url.trim(), audioOnly, ::report)
     }
 
+    /** Lista CSV (de Blazify u otra app): baja todas sus canciones como vídeo o como audio. */
+    fun downloadCsv(file: Uri, audioOnly: Boolean) = start {
+        val app = getApplication<Application>()
+        val text = app.contentResolver.openInputStream(file)!!.use { it.readBytes().decodeToString() }
+        val list = CsvList.parse(text)
+        if (list.songs.isEmpty()) error(
+            if (list.skipped.isNotEmpty()) "Las canciones de esta lista son archivos del ordenador, no se pueden bajar."
+            else "No he encontrado canciones en este CSV."
+        )
+        val name = Engine.displayName(app, file)?.substringBeforeLast('.') ?: "Lista"
+        Engine.downloadList(app, name, list, audioOnly, ::report)
+    }
+
     fun extractAudio(video: Uri) = start {
         Engine.extractAudio(getApplication(), video, ::report)
     }
@@ -128,7 +141,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun shortMessage(e: Exception) =
-        e.message?.lines()?.takeLast(6)?.joinToString("\n") ?: e.toString()
+        e.message?.lines()?.takeLast(24)?.joinToString("\n") ?: e.toString()
 
     override fun onCleared() {
         pending?.let(Engine::discard)

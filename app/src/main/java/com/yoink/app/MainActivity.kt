@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Settings
@@ -165,6 +168,7 @@ private fun AppContent(vm: MainViewModel) {
             Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -252,6 +256,20 @@ private fun UrlForm(vm: MainViewModel, enabled: Boolean, audioOnly: Boolean, ini
         enabled = enabled && !busy && url.isNotBlank(),
         modifier = Modifier.fillMaxWidth(),
     ) { Text(if (audioOnly) "Descargar audio (MP3)" else "Descargar vídeo (MP4)") }
+
+    // Listas exportadas en CSV (Blazify, hojas de cálculo…)
+    val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { vm.downloadCsv(it, audioOnly) }
+    }
+    OutlinedButton(
+        onClick = { csvPicker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel")) },
+        enabled = enabled && !busy,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null, Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Abrir lista CSV")
+    }
 }
 
 @Composable
@@ -285,11 +303,18 @@ private fun StatusArea(vm: MainViewModel) {
             style = MaterialTheme.typography.bodyLarge,
         )
         is Status.Error -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (s.saved != null && s.saved.names.isNotEmpty()) Text(
-                "⚠️ Algunos fallaron. Guardados en ${s.saved.where}:\n" + fileList(s.saved.names),
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
+            if (s.saved != null && s.saved.names.isNotEmpty()) {
+                // Se bajó casi todo: no es un error, son avisos
+                Text(
+                    "✅ Guardado en ${s.saved.where}:\n" + fileList(s.saved.names),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    "⚠️ ${s.message}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Start,
+                )
+            } else Text(
                 "❌ Error:\n${s.message}",
                 color = MaterialTheme.colorScheme.error,
                 textAlign = TextAlign.Start,

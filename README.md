@@ -9,6 +9,10 @@ App Android sencillísima para bajar vídeo o audio:
   - **Desde un enlace** → MP3.
   - **Desde un vídeo del móvil** → eliges el vídeo y se extrae el audio a MP3.
 - Admite **listas de reproducción**: cada lista va a su subcarpeta y los vídeos se numeran. Si falla alguno, se guardan los demás.
+- **Listas CSV**: botón «Abrir lista CSV» para bajar todas las canciones de una lista exportada,
+  por ejemplo desde [Blazify](https://github.com/rajendra7169/blazify-desktop) (`Title,Artist,Duration,Link`)
+  o desde una hoja de cálculo (también con `;`). Van numeradas a una subcarpeta con el nombre del CSV;
+  las filas sin enlace se buscan en YouTube por «Artista - Título».
 - Con un solo archivo, antes de guardar te pregunta el nombre (ya seleccionado: "Guardar" o escribes otro).
 
 Por defecto todo se guarda en `Descargas/Yoink`. En **Ajustes** (⚙️) puedes elegir otra carpeta, también en la **tarjeta SD**.

@@ -24,6 +24,7 @@ object Engine {
     private const val OUTPUT_FOLDER = "Yoink"
 
     @Volatile private var ffmpegProcess: Process? = null
+    @Volatile private var cancelRequested = false
 
     /**
      * Lo que queda en la carpeta temporal tras descargar o extraer, a falta de guardarlo.
@@ -61,28 +62,15 @@ object Engine {
         audioOnly: Boolean,
         onProgress: (fraction: Float?, line: String) -> Unit,
     ): Result {
+        cancelRequested = false
         val work = newWorkDir(context)
         try {
-            val request = YoutubeDLRequest(url).apply {
-                // Listas de reproducción: subcarpeta con el nombre de la lista y vídeos numerados
-                addOption(
-                    "-o",
-                    "${work.absolutePath}/%(playlist_title&{}/|)s%(playlist_index&{} - |)s%(title).150B.%(ext)s",
-                )
-                addOption("--ignore-errors")      // un vídeo privado o borrado no para la lista
-                addOption("--no-mtime")
-                if (audioOnly) {
-                    addOption("-x")
-                    addOption("--audio-format", "mp3")
-                    addOption("--audio-quality", "0")
-                    addOption("--embed-metadata")
-                } else {
-                    // MP4 con H.264: se reproduce en cualquier móvil
-                    addOption("-f", "bv*+ba/b")
-                    addOption("-S", "vcodec:h264,res,acodec:m4a")
-                    addOption("--merge-output-format", "mp4")
-                }
-            }
+            // Listas de reproducción: subcarpeta con el nombre de la lista y vídeos numerados
+            val request = newRequest(
+                url,
+                "${work.absolutePath}/%(playlist_title&{}/|)s%(playlist_index&{} - |)s%(title).150B.%(ext)s",
+                audioOnly,
+            ).apply { addOption("--ignore-errors") }   // un vídeo privado o borrado no para la lista
             val itemRegex = Regex("""Downloading item (\d+) of (\d+)""")
             var item = ""
             var failure: Exception? = null
@@ -96,9 +84,7 @@ object Engine {
             } catch (e: Exception) {
                 failure = e   // con --ignore-errors puede fallar solo algún vídeo: guardamos el resto
             }
-            val files = work.walkTopDown()
-                .filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
-                .toList()
+            val files = finishedFiles(work)
             if (files.isEmpty()) throw failure ?: IllegalStateException("yt-dlp no generó ningún archivo")
             return Result(work, files, failure)
         } catch (e: Exception) {
@@ -106,6 +92,83 @@ object Engine {
             throw e
         }
     }
+
+    /**
+     * Descarga una lista CSV (de Blazify u otra app) canción a canción, en la subcarpeta [listName],
+     * numeradas en el orden de la lista. Las que fallan no paran el resto.
+     * Después hay que llamar a [save] o [discard].
+     */
+    fun downloadList(
+        context: Context,
+        listName: String,
+        list: CsvList.Parsed,
+        audioOnly: Boolean,
+        onProgress: (fraction: Float?, line: String) -> Unit,
+    ): Result {
+        cancelRequested = false
+        val work = newWorkDir(context)
+        try {
+            val dir = File(work, cleanName(listName, "Lista")).apply { mkdirs() }
+            val digits = maxOf(2, list.songs.size.toString().length)
+            val failed = mutableListOf<String>()
+            list.songs.forEachIndexed { i, song ->
+                if (cancelRequested) throw YoutubeDL.CanceledException()
+                val number = (i + 1).toString().padStart(digits, '0')
+                // Nombre "01 - Artista - Título" (el % es especial en las plantillas de yt-dlp)
+                val name = cleanName(song.label, "").replace("%", "%%").take(150).ifBlank { "%(title).150B" }
+                val request = newRequest(song.source, "${dir.absolutePath}/$number - $name.%(ext)s", audioOnly)
+                val prefix = "Canción ${i + 1} de ${list.songs.size} · ${song.label}"
+                onProgress(null, prefix)
+                try {
+                    YoutubeDL.getInstance().execute(request, PROCESS_ID) { progress, _, _ ->
+                        onProgress(if (progress > 0f) progress / 100f else null, prefix)
+                    }
+                } catch (e: YoutubeDL.CanceledException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (cancelRequested) throw YoutubeDL.CanceledException()
+                    failed += song.label
+                }
+            }
+            val files = finishedFiles(work)
+            val problems = buildList {
+                if (failed.isNotEmpty())
+                    add("No se pudieron bajar ${failed.size}:\n" + shortList(failed))
+                if (list.skipped.isNotEmpty())
+                    add("Saltadas por ser archivos del ordenador (${list.skipped.size}):\n" + shortList(list.skipped))
+            }.joinToString("\n\n")
+            if (files.isEmpty()) error(problems.ifEmpty { "No se pudo bajar ninguna canción" })
+            return Result(work, files, problems.takeIf { it.isNotEmpty() }?.let(::Exception))
+        } catch (e: Exception) {
+            work.deleteRecursively()
+            throw e
+        }
+    }
+
+    private fun shortList(items: List<String>) =
+        items.take(8).joinToString("\n") { "· $it" } + if (items.size > 8) "\n· …y ${items.size - 8} más" else ""
+
+    /** Petición a yt-dlp con el formato de vídeo (MP4) o de audio (MP3). */
+    private fun newRequest(source: String, template: String, audioOnly: Boolean) =
+        YoutubeDLRequest(source).apply {
+            addOption("-o", template)
+            addOption("--no-mtime")
+            if (audioOnly) {
+                addOption("-x")
+                addOption("--audio-format", "mp3")
+                addOption("--audio-quality", "0")
+                addOption("--embed-metadata")
+            } else {
+                // MP4 con H.264: se reproduce en cualquier móvil
+                addOption("-f", "bv*+ba/b")
+                addOption("-S", "vcodec:h264,res,acodec:m4a")
+                addOption("--merge-output-format", "mp4")
+            }
+        }
+
+    private fun finishedFiles(work: File) = work.walkTopDown()
+        .filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
+        .toList()
 
     /** Extrae el audio de un vídeo del móvil a MP3 con ffmpeg. Después: [save] o [discard]. */
     fun extractAudio(
@@ -214,6 +277,7 @@ object Engine {
 
     /** Para la descarga o la extracción en curso. */
     fun cancel() {
+        cancelRequested = true
         YoutubeDL.getInstance().destroyProcessById(PROCESS_ID)
         ffmpegProcess?.destroy()
     }
@@ -273,7 +337,7 @@ object Engine {
         return if (subfolder.isEmpty()) finalName else "$subfolder/$finalName"
     }
 
-    private fun displayName(context: Context, uri: Uri): String? =
+    fun displayName(context: Context, uri: Uri): String? =
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
 
