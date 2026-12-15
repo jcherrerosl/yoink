@@ -1,0 +1,123 @@
+package com.yoink.app
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed interface Status {
+    data object Idle : Status
+    data class Working(val progress: Float?, val text: String) : Status
+    /** Un solo archivo listo: el usuario elige el nombre antes de guardar. */
+    data class AskName(val name: String, val extension: String) : Status
+    data class Done(val files: List<String>) : Status
+    data class Error(val message: String, val saved: List<String> = emptyList()) : Status
+}
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+
+    /** null = preparando; true = listo; false = falló la preparación */
+    private val _ready = MutableStateFlow<Boolean?>(null)
+    val ready = _ready.asStateFlow()
+
+    private val _status = MutableStateFlow<Status>(Status.Idle)
+    val status = _status.asStateFlow()
+
+    /** Enlace recibido con "Compartir" desde otra app. */
+    val sharedUrl = MutableStateFlow("")
+
+    @Volatile private var cancelled = false
+
+    /** Archivo descargado esperando a que el usuario confirme el nombre. */
+    private var pending: Engine.Result? = null
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            _ready.value = runCatching { Engine.init(app) }.isSuccess
+            if (_ready.value == true) runCatching { Engine.updateYtDlp(app) }
+        }
+    }
+
+    /** Ocupado = descargando o esperando el nombre. */
+    val isWorking get() = _status.value.let { it is Status.Working || it is Status.AskName }
+
+    fun downloadUrl(url: String, audioOnly: Boolean) = start {
+        Engine.downloadUrl(getApplication(), url.trim(), audioOnly, ::report)
+    }
+
+    fun extractAudio(video: Uri) = start {
+        Engine.extractAudio(getApplication(), video, ::report)
+    }
+
+    /** El usuario aceptó (o cambió) el nombre en el diálogo. */
+    fun saveAs(name: String) {
+        val result = pending ?: return
+        pending = null
+        _status.value = Status.Working(null, "Guardando…")
+        viewModelScope.launch { _status.value = saveResult { Engine.save(getApplication(), result, name) } }
+    }
+
+    /** El usuario descartó el archivo en el diálogo. */
+    fun discardPending() {
+        pending?.let(Engine::discard)
+        pending = null
+        _status.value = Status.Idle
+    }
+
+    fun cancel() {
+        cancelled = true
+        Engine.cancel()
+    }
+
+    /** Vuelve a reposo si no hay nada en marcha (al cambiar de pantalla). */
+    fun clearStatus() {
+        if (!isWorking) _status.value = Status.Idle
+    }
+
+    private fun report(progress: Float?, line: String) {
+        _status.value = Status.Working(progress, line)
+    }
+
+    private fun start(block: () -> Engine.Result) {
+        if (isWorking) return
+        cancelled = false
+        _status.value = Status.Working(null, "Empezando…")
+        viewModelScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) { block() }
+            } catch (e: Exception) {
+                _status.value = if (cancelled) Status.Idle else Status.Error(shortMessage(e))
+                return@launch
+            }
+            val single = result.files.singleOrNull()
+            if (single != null) {
+                pending = result
+                _status.value = Status.AskName(single.nameWithoutExtension, single.extension)
+            } else {
+                // Lista de reproducción: se guarda todo con sus nombres
+                _status.value = Status.Working(null, "Guardando ${result.files.size} archivos…")
+                _status.value = saveResult { Engine.save(getApplication(), result) }
+            }
+        }
+    }
+
+    private suspend fun saveResult(save: () -> List<String>): Status = try {
+        Status.Done(withContext(Dispatchers.IO) { save() })
+    } catch (e: Engine.PartialException) {
+        Status.Error(shortMessage(e), e.saved)
+    } catch (e: Exception) {
+        Status.Error(shortMessage(e))
+    }
+
+    private fun shortMessage(e: Exception) =
+        e.message?.lines()?.takeLast(6)?.joinToString("\n") ?: e.toString()
+
+    override fun onCleared() {
+        pending?.let(Engine::discard)
+    }
+}

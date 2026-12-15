@@ -1,0 +1,29 @@
+<img src="docs/icon.png" width="96" align="right" alt="">
+
+# Yoink 🐷
+
+App Android sencillísima para bajar vídeo o audio:
+
+- **Descargar vídeo** → pegas un enlace (o lo compartes desde YouTube u otra app) y se baja en MP4.
+- **Descargar audio**
+  - **Desde un enlace** → MP3.
+  - **Desde un vídeo del móvil** → eliges el vídeo y se extrae el audio a MP3.
+- Admite **listas de reproducción**: cada lista va a su subcarpeta y los vídeos se numeran. Si falla alguno, se guardan los demás.
+- Con un solo archivo, antes de guardar te pregunta el nombre (ya seleccionado: "Guardar" o escribes otro).
+
+Todo se guarda en `Descargas/Yoink`. Usa [yt-dlp](https://github.com/yt-dlp/yt-dlp) y ffmpeg a través de
+[youtubedl-android](https://github.com/JunkFood02/youtubedl-android), y actualiza yt-dlp solo al abrirse.
+
+Requiere Android 10 o superior.
+
+## Compilar
+
+```bash
+./gradlew assembleRelease
+```
+
+Los APK quedan en `app/build/outputs/apk/release/` (uno por arquitectura; para casi todos los móviles, `arm64-v8a`).
+
+## Licencia
+
+GPL-3.0 (ver [LICENSE](LICENSE)), la misma que youtubedl-android, en la que se basa.

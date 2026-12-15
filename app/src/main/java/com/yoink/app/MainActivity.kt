@@ -1,0 +1,324 @@
+package com.yoink.app
+
+import android.content.ClipboardManager
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.VideoFile
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+
+private enum class Screen(val title: String) {
+    Home("Yoink"),
+    Video("Descargar vídeo"),
+    AudioMenu("Descargar audio"),
+    AudioLink("Audio desde enlace"),
+    AudioLocal("Audio de un vídeo del móvil"),
+}
+
+class MainActivity : ComponentActivity() {
+
+    private val vm: MainViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        handleShare(intent)
+        setContent { AppTheme { AppContent(vm) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShare(intent)
+    }
+
+    private fun handleShare(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        Regex("https?://\\S+").find(text)?.let { vm.sharedUrl.value = it.value }
+    }
+}
+
+@Composable
+private fun AppTheme(content: @Composable () -> Unit) {
+    // Rosa cerdito con toques menta, como el icono
+    val colors = if (isSystemInDarkTheme()) darkColorScheme(
+        primary = Color(0xFFF7A8C4),
+        onPrimary = Color(0xFF4A1028),
+        secondaryContainer = Color(0xFF5C2A3D),
+        onSecondaryContainer = Color(0xFFFFD9E4),
+        tertiary = Color(0xFF9EE3CB),
+    ) else lightColorScheme(
+        primary = Color(0xFFC2416F),
+        onPrimary = Color.White,
+        secondaryContainer = Color(0xFFFFD9E4),
+        onSecondaryContainer = Color(0xFF5C1A35),
+        tertiary = Color(0xFF2E7D66),
+        background = Color(0xFFFFF8F9),
+        surface = Color(0xFFFFF8F9),
+    )
+    MaterialTheme(colorScheme = colors, content = content)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AppContent(vm: MainViewModel) {
+    var screen by rememberSaveable { mutableStateOf(Screen.Home) }
+    val ready by vm.ready.collectAsState()
+    val sharedUrl by vm.sharedUrl.collectAsState()
+
+    fun go(to: Screen) {
+        vm.clearStatus()
+        screen = to
+    }
+
+    val parent = when (screen) {
+        Screen.Home -> null
+        Screen.Video, Screen.AudioMenu -> Screen.Home
+        Screen.AudioLink, Screen.AudioLocal -> Screen.AudioMenu
+    }
+    BackHandler(enabled = parent != null) { parent?.let(::go) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(screen.title) },
+                navigationIcon = {
+                    if (parent != null) IconButton(onClick = { go(parent) }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            when (ready) {
+                null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Preparando yt-dlp y ffmpeg (solo tarda la primera vez)…")
+                }
+                false -> Text(
+                    "No se pudieron preparar yt-dlp y ffmpeg. Cierra la app y vuelve a abrirla.",
+                    color = MaterialTheme.colorScheme.error,
+                )
+                true -> Unit
+            }
+            val enabled = ready == true
+
+            when (screen) {
+                Screen.Home -> {
+                    Image(
+                        painterResource(R.drawable.pig),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(160.dp)
+                            .align(Alignment.CenterHorizontally),
+                    )
+                    if (sharedUrl.isNotEmpty()) Text("Enlace recibido. Elige qué quieres bajar:")
+                    BigButton("Descargar vídeo", Icons.Filled.Movie) { go(Screen.Video) }
+                    BigButton("Descargar audio", Icons.Filled.MusicNote) { go(Screen.AudioMenu) }
+                }
+                Screen.Video -> UrlForm(vm, enabled, audioOnly = false, initial = sharedUrl)
+                Screen.AudioMenu -> {
+                    BigButton("Desde un enlace", Icons.Filled.Link) { go(Screen.AudioLink) }
+                    BigButton("Desde un vídeo del móvil", Icons.Filled.VideoFile) { go(Screen.AudioLocal) }
+                }
+                Screen.AudioLink -> UrlForm(vm, enabled, audioOnly = true, initial = sharedUrl)
+                Screen.AudioLocal -> LocalForm(vm, enabled)
+            }
+
+            if (screen != Screen.Home && screen != Screen.AudioMenu) StatusArea(vm)
+        }
+    }
+}
+
+@Composable
+private fun BigButton(text: String, icon: ImageVector, onClick: () -> Unit) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(96.dp),
+        shape = MaterialTheme.shapes.large,
+    ) {
+        Icon(icon, contentDescription = null, Modifier.size(32.dp))
+        Spacer(Modifier.width(16.dp))
+        Text(text, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+private fun UrlForm(vm: MainViewModel, enabled: Boolean, audioOnly: Boolean, initial: String) {
+    val context = LocalContext.current
+    val status by vm.status.collectAsState()
+    var url by rememberSaveable { mutableStateOf(initial) }
+    val busy = status is Status.Working || status is Status.AskName
+
+    OutlinedTextField(
+        value = url,
+        onValueChange = { url = it },
+        label = { Text("Enlace") },
+        placeholder = { Text("https://…") },
+        singleLine = true,
+        enabled = !busy,
+        modifier = Modifier.fillMaxWidth(),
+        trailingIcon = {
+            IconButton(enabled = !busy, onClick = {
+                val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+                clip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.let { url = it }
+            }) { Icon(Icons.Filled.ContentPaste, contentDescription = "Pegar") }
+        },
+    )
+    Button(
+        onClick = { vm.downloadUrl(url, audioOnly) },
+        enabled = enabled && !busy && url.isNotBlank(),
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(if (audioOnly) "Descargar audio (MP3)" else "Descargar vídeo (MP4)") }
+}
+
+@Composable
+private fun LocalForm(vm: MainViewModel, enabled: Boolean) {
+    val status by vm.status.collectAsState()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(vm::extractAudio)
+    }
+    Text("Elige un vídeo y se guardará su audio en MP3.")
+    Button(
+        onClick = { picker.launch(arrayOf("video/*")) },
+        enabled = enabled && status !is Status.Working && status !is Status.AskName,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Elegir vídeo") }
+}
+
+@Composable
+private fun StatusArea(vm: MainViewModel) {
+    val status by vm.status.collectAsState()
+    when (val s = status) {
+        Status.Idle -> Unit
+        is Status.AskName -> NameDialog(s, onSave = vm::saveAs, onDiscard = vm::discardPending)
+        is Status.Working -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (s.progress != null) LinearProgressIndicator(progress = { s.progress }, Modifier.fillMaxWidth())
+            else LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(s.text, style = MaterialTheme.typography.bodySmall, maxLines = 3)
+            OutlinedButton(onClick = vm::cancel) { Text("Cancelar") }
+        }
+        is Status.Done -> Text(
+            "✅ Guardado en Descargas/Yoink:\n" + fileList(s.files),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        is Status.Error -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (s.saved.isNotEmpty()) Text(
+                "⚠️ Algunos fallaron. Guardados en Descargas/Yoink:\n" + fileList(s.saved),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                "❌ Error:\n${s.message}",
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Start,
+            )
+        }
+    }
+}
+
+private fun fileList(files: List<String>): String =
+    if (files.size <= 5) files.joinToString("\n")
+    else files.take(5).joinToString("\n") + "\n…y ${files.size - 5} más (${files.size} en total)"
+
+/** Pide el nombre con el texto ya seleccionado: "Guardar" lo deja tal cual o escribes uno nuevo. */
+@Composable
+private fun NameDialog(ask: Status.AskName, onSave: (String) -> Unit, onDiscard: () -> Unit) {
+    var field by remember(ask) {
+        mutableStateOf(TextFieldValue(ask.name, selection = TextRange(0, ask.name.length)))
+    }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+
+    AlertDialog(
+        onDismissRequest = {},   // no se cierra tocando fuera: así no se pierde la descarga
+        title = { Text("¿Con qué nombre lo guardo?") },
+        text = {
+            OutlinedTextField(
+                value = field,
+                onValueChange = { field = it },
+                singleLine = true,
+                suffix = { Text(".${ask.extension}") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onSave(field.text) }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focus),
+            )
+        },
+        confirmButton = { TextButton(onClick = { onSave(field.text) }) { Text("Guardar") } },
+        dismissButton = { TextButton(onClick = onDiscard) { Text("Descartar") } },
+    )
+}

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cerdito de Yoink. Generado; el área segura del icono es el círculo de radio 33 en el centro. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#F59AB5"
+        android:strokeColor="#F59AB5" android:strokeWidth="7" android:strokeLineJoin="round"
+        android:pathData="M35,49 L29.5,33 L47,39 Z" />
+    <path android:fillColor="#F59AB5"
+        android:strokeColor="#F59AB5" android:strokeWidth="7" android:strokeLineJoin="round"
+        android:pathData="M73,49 L78.5,33 L61,39 Z" />
+    <path android:fillColor="#E8789E"
+        android:strokeColor="#E8789E" android:strokeWidth="2" android:strokeLineJoin="round"
+        android:pathData="M36.5,45 L33,37 L43,40.5 Z" />
+    <path android:fillColor="#E8789E"
+        android:strokeColor="#E8789E" android:strokeWidth="2" android:strokeLineJoin="round"
+        android:pathData="M71.5,45 L75,37 L65,40.5 Z" />
+    <path android:fillColor="#F9AFC6"
+        android:pathData="M29,60 a25,25 0 1,0 50,0 a25,25 0 1,0 -50,0 Z" />
+    <path android:fillColor="#F48FB1"
+        android:pathData="M33.7,66 a3.8,2.3 0 1,0 7.6,0 a3.8,2.3 0 1,0 -7.6,0 Z" />
+    <path android:fillColor="#F48FB1"
+        android:pathData="M66.7,66 a3.8,2.3 0 1,0 7.6,0 a3.8,2.3 0 1,0 -7.6,0 Z" />
+    <path android:fillColor="#3B2A33"
+        android:pathData="M42.5,54.5 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z" />
+    <path android:fillColor="#3B2A33"
+        android:pathData="M59.5,54.5 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M45.5,53.4 a1.1,1.1 0 1,0 2.2,0 a1.1,1.1 0 1,0 -2.2,0 Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M62.5,53.4 a1.1,1.1 0 1,0 2.2,0 a1.1,1.1 0 1,0 -2.2,0 Z" />
+    <path android:fillColor="#F07EA5"
+        android:pathData="M43,67 a11,7.5 0 1,0 22,0 a11,7.5 0 1,0 -22,0 Z" />
+    <path android:fillColor="#B84A72"
+        android:pathData="M48,67 a2,3 0 1,0 4,0 a2,3 0 1,0 -4,0 Z" />
+    <path android:fillColor="#B84A72"
+        android:pathData="M56,67 a2,3 0 1,0 4,0 a2,3 0 1,0 -4,0 Z" />
+</vector>
