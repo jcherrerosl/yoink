@@ -8,6 +8,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.media.MediaMetadataRetriever
 import android.webkit.MimeTypeMap
+import androidx.documentfile.provider.DocumentFile
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -30,8 +31,11 @@ object Engine {
      */
     class Result(val work: File, val files: List<File>, val failure: Exception?)
 
+    /** Archivos guardados y dónde (texto para mostrar). */
+    class Saved(val names: List<String>, val where: String)
+
     /** Algunos vídeos se bajaron y otros no. */
-    class PartialException(val saved: List<String>, cause: Exception) :
+    class PartialException(val saved: Saved, cause: Exception) :
         Exception(cause.message, cause)
 
     /** Descomprime Python, yt-dlp y ffmpeg la primera vez (tarda unos segundos). */
@@ -170,18 +174,29 @@ object Engine {
     }
 
     /**
-     * Copia los archivos a Descargas/Yoink (las listas, en su subcarpeta) y borra los temporales.
+     * Copia los archivos a la carpeta de Ajustes ([folder]; null = Descargas/Yoink),
+     * las listas en su subcarpeta, y borra los temporales.
      * [newName] (sin extensión) renombra el archivo cuando solo hay uno.
-     * Devuelve los nombres guardados; lanza [PartialException] si parte de la lista falló.
+     * Si la carpeta elegida ya no sirve (p. ej. se quitó la tarjeta SD), guarda en Descargas/Yoink.
+     * Lanza [PartialException] si parte de la lista falló.
      */
-    fun save(context: Context, result: Result, newName: String? = null): List<String> {
+    fun save(context: Context, result: Result, folder: Uri?, newName: String? = null): Saved {
         try {
-            val saved = result.files.map { file ->
+            val target = folder?.takeIf { Folder.isUsable(context, it) }
+            val where = when {
+                target != null -> Folder.label(context, target)
+                folder != null -> "${Folder.DEFAULT_LABEL} (no se pudo usar ${Folder.label(context, folder)})"
+                else -> Folder.DEFAULT_LABEL
+            }
+            val names = result.files.map { file ->
                 val name = if (newName != null && result.files.size == 1)
                     cleanName(newName, file.nameWithoutExtension) + "." + file.extension
                 else file.name
-                saveToDownloads(context, file, name, file.parentFile!!.relativeTo(result.work).path)
+                val subfolder = file.parentFile!!.relativeTo(result.work).path
+                if (target != null) saveToTree(context, target, file, name, subfolder)
+                else saveToDownloads(context, file, name, subfolder)
             }
+            val saved = Saved(names, where)
             result.failure?.let { throw PartialException(saved, it) }
             return saved
         } finally {
@@ -208,10 +223,34 @@ object Engine {
     private fun newWorkDir(context: Context) =
         File(context.cacheDir, "trabajo_${System.currentTimeMillis()}").apply { mkdirs() }
 
+    private fun mimeOf(file: File) =
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
+            ?: "application/octet-stream"
+
+    /** Copia el archivo a una carpeta elegida por el usuario (memoria interna o tarjeta SD). */
+    private fun saveToTree(context: Context, tree: Uri, file: File, name: String, subfolder: String): String {
+        var dir = DocumentFile.fromTreeUri(context, tree) ?: error("No se puede abrir la carpeta")
+        for (part in subfolder.split('/').filter { it.isNotEmpty() }) {
+            dir = dir.findFile(part)?.takeIf { it.isDirectory }
+                ?: dir.createDirectory(part)
+                ?: error("No se pudo crear la carpeta $part")
+        }
+        val doc = dir.createFile(mimeOf(file), name) ?: error("No se pudo crear $name")
+        try {
+            context.contentResolver.openOutputStream(doc.uri)!!.use { out ->
+                file.inputStream().use { it.copyTo(out) }
+            }
+        } catch (e: Exception) {
+            doc.delete()
+            throw e
+        }
+        val finalName = doc.name ?: name   // si ya existía, Android lo renombra a "nombre (1)"
+        return if (subfolder.isEmpty()) finalName else "$subfolder/$finalName"
+    }
+
     /** Copia el archivo a Descargas/Yoink (visible en la app Archivos). */
     private fun saveToDownloads(context: Context, file: File, name: String, subfolder: String): String {
-        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
-            ?: "application/octet-stream"
+        val mime = mimeOf(file)
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)

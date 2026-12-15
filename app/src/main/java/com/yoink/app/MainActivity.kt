@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
@@ -76,6 +78,7 @@ private enum class Screen(val title: String) {
     AudioMenu("Descargar audio"),
     AudioLink("Audio desde enlace"),
     AudioLocal("Audio de un vídeo del móvil"),
+    Settings("Ajustes"),
 }
 
 class MainActivity : ComponentActivity() {
@@ -136,7 +139,7 @@ private fun AppContent(vm: MainViewModel) {
 
     val parent = when (screen) {
         Screen.Home -> null
-        Screen.Video, Screen.AudioMenu -> Screen.Home
+        Screen.Video, Screen.AudioMenu, Screen.Settings -> Screen.Home
         Screen.AudioLink, Screen.AudioLocal -> Screen.AudioMenu
     }
     BackHandler(enabled = parent != null) { parent?.let(::go) }
@@ -148,6 +151,11 @@ private fun AppContent(vm: MainViewModel) {
                 navigationIcon = {
                     if (parent != null) IconButton(onClick = { go(parent) }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
+                    }
+                },
+                actions = {
+                    if (screen == Screen.Home) IconButton(onClick = { go(Screen.Settings) }) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Ajustes")
                     }
                 },
             )
@@ -194,9 +202,10 @@ private fun AppContent(vm: MainViewModel) {
                 }
                 Screen.AudioLink -> UrlForm(vm, enabled, audioOnly = true, initial = sharedUrl)
                 Screen.AudioLocal -> LocalForm(vm, enabled)
+                Screen.Settings -> SettingsScreen(vm)
             }
 
-            if (screen != Screen.Home && screen != Screen.AudioMenu) StatusArea(vm)
+            if (screen !in setOf(Screen.Home, Screen.AudioMenu, Screen.Settings)) StatusArea(vm)
         }
     }
 }
@@ -264,7 +273,7 @@ private fun StatusArea(vm: MainViewModel) {
     val status by vm.status.collectAsState()
     when (val s = status) {
         Status.Idle -> Unit
-        is Status.AskName -> NameDialog(s, onSave = vm::saveAs, onDiscard = vm::discardPending)
+        is Status.AskName -> NameDialog(s, vm)
         is Status.Working -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (s.progress != null) LinearProgressIndicator(progress = { s.progress }, Modifier.fillMaxWidth())
             else LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -272,12 +281,12 @@ private fun StatusArea(vm: MainViewModel) {
             OutlinedButton(onClick = vm::cancel) { Text("Cancelar") }
         }
         is Status.Done -> Text(
-            "✅ Guardado en Descargas/Yoink:\n" + fileList(s.files),
+            "✅ Guardado en ${s.where}:\n" + fileList(s.files),
             style = MaterialTheme.typography.bodyLarge,
         )
         is Status.Error -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (s.saved.isNotEmpty()) Text(
-                "⚠️ Algunos fallaron. Guardados en Descargas/Yoink:\n" + fileList(s.saved),
+            if (s.saved != null && s.saved.names.isNotEmpty()) Text(
+                "⚠️ Algunos fallaron. Guardados en ${s.saved.where}:\n" + fileList(s.saved.names),
                 style = MaterialTheme.typography.bodyLarge,
             )
             Text(
@@ -295,7 +304,10 @@ private fun fileList(files: List<String>): String =
 
 /** Pide el nombre con el texto ya seleccionado: "Guardar" lo deja tal cual o escribes uno nuevo. */
 @Composable
-private fun NameDialog(ask: Status.AskName, onSave: (String) -> Unit, onDiscard: () -> Unit) {
+private fun NameDialog(ask: Status.AskName, vm: MainViewModel) {
+    val folder by vm.folder.collectAsState()
+    val pickFolder = rememberFolderPicker(vm)
+    val onSave: (String) -> Unit = vm::saveAs
     var field by remember(ask) {
         mutableStateOf(TextFieldValue(ask.name, selection = TextRange(0, ask.name.length)))
     }
@@ -306,19 +318,63 @@ private fun NameDialog(ask: Status.AskName, onSave: (String) -> Unit, onDiscard:
         onDismissRequest = {},   // no se cierra tocando fuera: así no se pierde la descarga
         title = { Text("¿Con qué nombre lo guardo?") },
         text = {
-            OutlinedTextField(
-                value = field,
-                onValueChange = { field = it },
-                singleLine = true,
-                suffix = { Text(".${ask.extension}") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onSave(field.text) }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focus),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = field,
+                    onValueChange = { field = it },
+                    singleLine = true,
+                    suffix = { Text(".${ask.extension}") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onSave(field.text) }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focus),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Folder, contentDescription = null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(vm.folderLabel(folder), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { pickFolder.launch(folder) }) { Text("Cambiar") }
+                }
+            }
         },
         confirmButton = { TextButton(onClick = { onSave(field.text) }) { Text("Guardar") } },
-        dismissButton = { TextButton(onClick = onDiscard) { Text("Descartar") } },
+        dismissButton = { TextButton(onClick = vm::discardPending) { Text("Descartar") } },
     )
+}
+
+/** Abre el selector de carpetas de Android (incluye la tarjeta SD) y la guarda como carpeta de descargas. */
+@Composable
+private fun rememberFolderPicker(vm: MainViewModel) =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let(vm::setFolder)
+    }
+
+@Composable
+private fun SettingsScreen(vm: MainViewModel) {
+    val folder by vm.folder.collectAsState()
+    val pickFolder = rememberFolderPicker(vm)
+
+    Text("Carpeta de descargas", style = MaterialTheme.typography.titleMedium)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Folder, contentDescription = null)
+        Spacer(Modifier.width(12.dp))
+        Text(vm.folderLabel(folder), style = MaterialTheme.typography.bodyLarge)
+    }
+    if (folder != null && !vm.isFolderUsable(folder!!)) Text(
+        "⚠️ Ahora mismo no se puede escribir ahí (¿has quitado la tarjeta SD?). " +
+            "Mientras tanto se guardará en ${Folder.DEFAULT_LABEL}.",
+        color = MaterialTheme.colorScheme.error,
+    )
+    Text(
+        "Puedes elegir cualquier carpeta, también en la tarjeta SD. " +
+            "Las listas de reproducción se guardan en una subcarpeta dentro de ella.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Button(onClick = { pickFolder.launch(folder) }, modifier = Modifier.fillMaxWidth()) {
+        Text("Elegir carpeta")
+    }
+    if (folder != null) OutlinedButton(onClick = { vm.setFolder(null) }, modifier = Modifier.fillMaxWidth()) {
+        Text("Volver a ${Folder.DEFAULT_LABEL}")
+    }
 }

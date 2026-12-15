@@ -15,8 +15,8 @@ sealed interface Status {
     data class Working(val progress: Float?, val text: String) : Status
     /** Un solo archivo listo: el usuario elige el nombre antes de guardar. */
     data class AskName(val name: String, val extension: String) : Status
-    data class Done(val files: List<String>) : Status
-    data class Error(val message: String, val saved: List<String> = emptyList()) : Status
+    data class Done(val files: List<String>, val where: String) : Status
+    data class Error(val message: String, val saved: Engine.Saved? = null) : Status
 }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -27,6 +27,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _status = MutableStateFlow<Status>(Status.Idle)
     val status = _status.asStateFlow()
+
+    /** Carpeta de descargas de Ajustes (null = Descargas/Yoink). */
+    private val _folder = MutableStateFlow(Folder.get(app))
+    val folder = _folder.asStateFlow()
+
+    fun folderLabel(uri: Uri?) = Folder.label(getApplication(), uri)
+    fun isFolderUsable(uri: Uri) = Folder.isUsable(getApplication(), uri)
+
+    /** Cambia la carpeta (null = volver a la predeterminada). */
+    fun setFolder(uri: Uri?) {
+        runCatching { Folder.set(getApplication(), uri) }
+            .onSuccess { _folder.value = uri }
+    }
 
     /** Enlace recibido con "Compartir" desde otra app. */
     val sharedUrl = MutableStateFlow("")
@@ -59,7 +72,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val result = pending ?: return
         pending = null
         _status.value = Status.Working(null, "Guardando…")
-        viewModelScope.launch { _status.value = saveResult { Engine.save(getApplication(), result, name) } }
+        viewModelScope.launch { _status.value = saveResult { Engine.save(getApplication(), result, _folder.value, name) } }
     }
 
     /** El usuario descartó el archivo en el diálogo. */
@@ -101,13 +114,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 // Lista de reproducción: se guarda todo con sus nombres
                 _status.value = Status.Working(null, "Guardando ${result.files.size} archivos…")
-                _status.value = saveResult { Engine.save(getApplication(), result) }
+                _status.value = saveResult { Engine.save(getApplication(), result, _folder.value) }
             }
         }
     }
 
-    private suspend fun saveResult(save: () -> List<String>): Status = try {
-        Status.Done(withContext(Dispatchers.IO) { save() })
+    private suspend fun saveResult(save: () -> Engine.Saved): Status = try {
+        withContext(Dispatchers.IO) { save() }.let { Status.Done(it.names, it.where) }
     } catch (e: Engine.PartialException) {
         Status.Error(shortMessage(e), e.saved)
     } catch (e: Exception) {

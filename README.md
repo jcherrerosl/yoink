@@ -11,7 +11,8 @@ App Android sencillísima para bajar vídeo o audio:
 - Admite **listas de reproducción**: cada lista va a su subcarpeta y los vídeos se numeran. Si falla alguno, se guardan los demás.
 - Con un solo archivo, antes de guardar te pregunta el nombre (ya seleccionado: "Guardar" o escribes otro).
 
-Todo se guarda en `Descargas/Yoink`. Usa [yt-dlp](https://github.com/yt-dlp/yt-dlp) y ffmpeg a través de
+Por defecto todo se guarda en `Descargas/Yoink`. En **Ajustes** (⚙️) puedes elegir otra carpeta, también en la **tarjeta SD**.
+Si esa carpeta deja de estar disponible (por ejemplo, quitas la tarjeta), se guarda en `Descargas/Yoink` y te avisa. Usa [yt-dlp](https://github.com/yt-dlp/yt-dlp) y ffmpeg a través de
 [youtubedl-android](https://github.com/JunkFood02/youtubedl-android), y actualiza yt-dlp solo al abrirse.
 
 Requiere Android 10 o superior.
