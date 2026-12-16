@@ -19,6 +19,16 @@ Por defecto todo se guarda en `Descargas/Yoink`. En **Ajustes** (⚙️) puedes 
 Si esa carpeta deja de estar disponible (por ejemplo, quitas la tarjeta), se guarda en `Descargas/Yoink` y te avisa. Usa [yt-dlp](https://github.com/yt-dlp/yt-dlp) y ffmpeg a través de
 [youtubedl-android](https://github.com/JunkFood02/youtubedl-android), y actualiza yt-dlp solo al abrirse.
 
+### «Sign in to confirm you're not a bot»
+
+A veces YouTube pide iniciar sesión para demostrar que no eres un robot. En **Ajustes → Cookies** puedes:
+
+- **Iniciar sesión en YouTube** dentro de la app y pulsar «Guardar sesión», o
+- **Importar un `cookies.txt`** (formato Netscape) exportado desde el navegador del ordenador,
+  por ejemplo con la extensión «Get cookies.txt LOCALLY».
+
+Las cookies se guardan solo en el móvil y yt-dlp las usa en cada descarga (`--cookies`). «Cerrar sesión» las borra.
+
 Requiere Android 10 o superior.
 
 ## Compilar

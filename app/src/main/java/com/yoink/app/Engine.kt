@@ -67,6 +67,7 @@ object Engine {
         try {
             // Listas de reproducción: subcarpeta con el nombre de la lista y vídeos numerados
             val request = newRequest(
+                context,
                 url,
                 "${work.absolutePath}/%(playlist_title&{}/|)s%(playlist_index&{} - |)s%(title).150B.%(ext)s",
                 audioOnly,
@@ -116,7 +117,7 @@ object Engine {
                 val number = (i + 1).toString().padStart(digits, '0')
                 // Nombre "01 - Artista - Título" (el % es especial en las plantillas de yt-dlp)
                 val name = cleanName(song.label, "").replace("%", "%%").take(150).ifBlank { "%(title).150B" }
-                val request = newRequest(song.source, "${dir.absolutePath}/$number - $name.%(ext)s", audioOnly)
+                val request = newRequest(context, song.source, "${dir.absolutePath}/$number - $name.%(ext)s", audioOnly)
                 val prefix = "Canción ${i + 1} de ${list.songs.size} · ${song.label}"
                 onProgress(null, prefix)
                 try {
@@ -149,10 +150,12 @@ object Engine {
         items.take(8).joinToString("\n") { "· $it" } + if (items.size > 8) "\n· …y ${items.size - 8} más" else ""
 
     /** Petición a yt-dlp con el formato de vídeo (MP4) o de audio (MP3). */
-    private fun newRequest(source: String, template: String, audioOnly: Boolean) =
+    private fun newRequest(context: Context, source: String, template: String, audioOnly: Boolean) =
         YoutubeDLRequest(source).apply {
             addOption("-o", template)
             addOption("--no-mtime")
+            // Sesión iniciada (Ajustes → Cookies): evita el "Sign in to confirm you're not a bot"
+            Cookies.file(context).takeIf { it.exists() }?.let { addOption("--cookies", it.absolutePath) }
             if (audioOnly) {
                 addOption("-x")
                 addOption("--audio-format", "mp3")

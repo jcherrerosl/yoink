@@ -41,6 +41,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .onSuccess { _folder.value = uri }
     }
 
+    /** Cookies guardadas para yt-dlp (0 = ninguna). */
+    private val _cookies = MutableStateFlow(Cookies.count(app))
+    val cookies = _cookies.asStateFlow()
+
+    /** Importa un cookies.txt; devuelve el mensaje para mostrar. */
+    fun importCookies(file: Uri): Pair<Boolean, String> = cookieAction { Cookies.import(getApplication(), file) }
+
+    /** Guarda las cookies tras iniciar sesión en la pantalla de login. */
+    fun saveLoginCookies(): Pair<Boolean, String> = cookieAction { Cookies.saveFromLogin(getApplication()) }
+
+    fun deleteCookies() {
+        Cookies.delete(getApplication())
+        _cookies.value = 0
+    }
+
+    /** (bien, mensaje para mostrar) */
+    private fun cookieAction(block: () -> Int): Pair<Boolean, String> = try {
+        _cookies.value = block()
+        true to "Listo: ${_cookies.value} cookies guardadas 🍪"
+    } catch (e: Exception) {
+        false to (e.message ?: e.toString())
+    }
+
     /** Enlace recibido con "Compartir" desde otra app. */
     val sharedUrl = MutableStateFlow("")
 
@@ -140,8 +163,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Status.Error(shortMessage(e))
     }
 
-    private fun shortMessage(e: Exception) =
-        e.message?.lines()?.takeLast(24)?.joinToString("\n") ?: e.toString()
+    private fun shortMessage(e: Exception): String {
+        val text = e.message?.lines()?.takeLast(24)?.joinToString("\n") ?: e.toString()
+        // YouTube pide iniciar sesión ("Sign in to confirm you're not a bot", "use --cookies…")
+        val needsLogin = listOf("confirm you", "--cookies", "Sign in to", "login required", "cookies-from-browser")
+            .any { text.contains(it, ignoreCase = true) }
+        if (!needsLogin) return text
+        val hint = if (_cookies.value > 0)
+            "🍪 YouTube pide iniciar sesión y las cookies guardadas no han valido (puede que hayan caducado). " +
+                "Ve a Ajustes → Cookies y vuelve a iniciar sesión."
+        else
+            "🍪 YouTube pide iniciar sesión para comprobar que no eres un robot. " +
+                "Ve a Ajustes → Cookies, inicia sesión (o importa un cookies.txt) y vuelve a intentarlo."
+        return "$hint\n\n$text"
+    }
 
     override fun onCleared() {
         pending?.let(Engine::discard)

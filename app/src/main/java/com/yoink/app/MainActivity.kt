@@ -74,6 +74,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import android.annotation.SuppressLint
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.compose.material.icons.filled.Cookie
+import androidx.compose.ui.viewinterop.AndroidView
 
 private enum class Screen(val title: String) {
     Home("Yoink"),
@@ -82,6 +89,7 @@ private enum class Screen(val title: String) {
     AudioLink("Audio desde enlace"),
     AudioLocal("Audio de un vídeo del móvil"),
     Settings("Ajustes"),
+    Login("Iniciar sesión en YouTube"),
 }
 
 class MainActivity : ComponentActivity() {
@@ -144,6 +152,7 @@ private fun AppContent(vm: MainViewModel) {
         Screen.Home -> null
         Screen.Video, Screen.AudioMenu, Screen.Settings -> Screen.Home
         Screen.AudioLink, Screen.AudioLocal -> Screen.AudioMenu
+        Screen.Login -> Screen.Settings
     }
     BackHandler(enabled = parent != null) { parent?.let(::go) }
 
@@ -164,6 +173,10 @@ private fun AppContent(vm: MainViewModel) {
             )
         },
     ) { padding ->
+        if (screen == Screen.Login) {
+            LoginScreen(vm, Modifier.padding(padding)) { go(Screen.Settings) }
+            return@Scaffold
+        }
         Column(
             Modifier
                 .fillMaxSize()
@@ -206,7 +219,8 @@ private fun AppContent(vm: MainViewModel) {
                 }
                 Screen.AudioLink -> UrlForm(vm, enabled, audioOnly = true, initial = sharedUrl)
                 Screen.AudioLocal -> LocalForm(vm, enabled)
-                Screen.Settings -> SettingsScreen(vm)
+                Screen.Settings -> SettingsScreen(vm) { go(Screen.Login) }
+                Screen.Login -> Unit
             }
 
             if (screen !in setOf(Screen.Home, Screen.AudioMenu, Screen.Settings)) StatusArea(vm)
@@ -376,7 +390,7 @@ private fun rememberFolderPicker(vm: MainViewModel) =
     }
 
 @Composable
-private fun SettingsScreen(vm: MainViewModel) {
+private fun SettingsScreen(vm: MainViewModel, onLogin: () -> Unit) {
     val folder by vm.folder.collectAsState()
     val pickFolder = rememberFolderPicker(vm)
 
@@ -401,5 +415,98 @@ private fun SettingsScreen(vm: MainViewModel) {
     }
     if (folder != null) OutlinedButton(onClick = { vm.setFolder(null) }, modifier = Modifier.fillMaxWidth()) {
         Text("Volver a ${Folder.DEFAULT_LABEL}")
+    }
+
+    Spacer(Modifier.height(8.dp))
+    CookiesSettings(vm, onLogin)
+}
+
+/** Cookies para cuando YouTube dice "Sign in to confirm you're not a bot". */
+@Composable
+private fun CookiesSettings(vm: MainViewModel, onLogin: () -> Unit) {
+    val context = LocalContext.current
+    val cookies by vm.cookies.collectAsState()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { Toast.makeText(context, vm.importCookies(it).second, Toast.LENGTH_LONG).show() }
+    }
+
+    Text("Cookies (sesión de YouTube)", style = MaterialTheme.typography.titleMedium)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Cookie, contentDescription = null)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            if (cookies > 0) "Sesión guardada ($cookies cookies)" else "Sin sesión",
+            style = MaterialTheme.typography.bodyLarge,
+        )
+    }
+    Text(
+        "Si YouTube dice que inicies sesión para demostrar que no eres un robot, inicia sesión aquí " +
+            "o importa un archivo cookies.txt exportado desde el navegador del ordenador. " +
+            "Las cookies solo se guardan en el móvil y solo las usa yt-dlp.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Button(onClick = onLogin, modifier = Modifier.fillMaxWidth()) {
+        Text(if (cookies > 0) "Volver a iniciar sesión" else "Iniciar sesión en YouTube")
+    }
+    OutlinedButton(
+        onClick = { picker.launch(arrayOf("text/*", "application/octet-stream")) },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Importar cookies.txt") }
+    if (cookies > 0) OutlinedButton(
+        onClick = {
+            vm.deleteCookies()
+            Toast.makeText(context, "Cookies borradas", Toast.LENGTH_SHORT).show()
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Cerrar sesión (borrar cookies)") }
+}
+
+/** Navegador dentro de la app para iniciar sesión en YouTube y quedarse con sus cookies. */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun LoginScreen(vm: MainViewModel, modifier: Modifier, onDone: () -> Unit) {
+    val context = LocalContext.current
+    var web by remember { mutableStateOf<WebView?>(null) }
+    BackHandler {
+        val w = web
+        if (w != null && w.canGoBack()) w.goBack() else onDone()
+    }
+    Column(modifier.fillMaxSize()) {
+        Text(
+            "Inicia sesión con tu cuenta de Google y, cuando veas YouTube, pulsa «Guardar sesión».",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        AndroidView(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    // Sin la marca "wv": Google no deja iniciar sesión desde navegadores integrados
+                    settings.userAgentString = settings.userAgentString
+                        .replace("; wv", "")
+                        .replace(Regex("""Version/[\d.]+ """), "")
+                    webViewClient = WebViewClient()
+                    loadUrl(Cookies.LOGIN_URL)
+                    web = this
+                }
+            },
+            onRelease = { it.destroy() },
+        )
+        Button(
+            onClick = {
+                val (ok, message) = vm.saveLoginCookies()
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                if (ok) onDone()
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+        ) { Text("Guardar sesión") }
     }
 }
