@@ -11,8 +11,8 @@ android {
         applicationId = "com.yoink.app"
         minSdk = 29          // Android 10+: guardar en Descargas sin pedir permisos
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     // Un APK por arquitectura (yt-dlp, Python y ffmpeg son binarios nativos y pesan)
